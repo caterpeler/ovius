@@ -19,6 +19,10 @@ struct OviusApp: App {
         if Self.fleetOnly && CommandLine.arguments.contains("--snapshot") {
             FleetSnapshot.run(CommandLine.arguments)
         }
+        // Only the real app counts towards the crash-free and hang-free targets, not the review tools.
+        if !Self.galleryOnly && !Self.fleetOnly && !ShellPreview.isOn {
+            SessionMonitor.start()
+        }
         // Keep standard macOS app activation, Dock icon, and menu bar when run via `swift run`.
         NSApplication.shared.setActivationPolicy(.regular)
     }
@@ -41,6 +45,9 @@ struct OviusApp: App {
                 .onAppear {
                     if ProcessInfo.processInfo.environment["OVIUS_BACKGROUND"] == nil {
                         NSApplication.shared.activate()
+                    }
+                    if ShellPreview.isOn, let size = ShellPreview.windowSize {
+                        DispatchQueue.main.async { NSApplication.shared.windows.first?.setContentSize(size) }
                     }
                 }
         }

@@ -52,14 +52,25 @@ extension NetworkManager {
     }
 
     private func sendJSON<Body: Encodable, Response: Decodable>(method: String, path: String, body: Body?) async throws -> Response {
+        let data = try await send(method: method, path: path, json: try body.map { try JSONEncoder().encode($0) })
+        do {
+            return try JSONDecoder().decode(Response.self, from: data)
+        } catch let error as DecodingError {
+            throw NetworkError.decodingFailed("/\(path): \(Self.describe(error))")
+        }
+    }
+
+    /// Sends `json` to the main API address (no fallback: these requests change state) and returns the reply's body,
+    /// throwing for anything but a 2xx.
+    func send(method: String, path: String, json: Data?) async throws -> Data {
         let config = currentConfiguration()
         var request = URLRequest(url: config.primaryBaseURL.appendingPathComponent(path))
         request.httpMethod = method
         request.timeoutInterval = config.requestTimeoutSeconds
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let body {
+        if let json {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(body)
+            request.httpBody = json
         }
         if let apiKey = config.apiKey, !apiKey.isEmpty {
             request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
@@ -70,11 +81,7 @@ extension NetworkManager {
         guard (200..<300).contains(http.statusCode) else {
             throw Self.mapHTTPError(statusCode: http.statusCode, data: data)
         }
-        do {
-            return try JSONDecoder().decode(Response.self, from: data)
-        } catch let error as DecodingError {
-            throw NetworkError.decodingFailed("/\(path): \(Self.describe(error))")
-        }
+        return data
     }
 }
 

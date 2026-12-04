@@ -149,16 +149,19 @@ final class UploadsState {
     @ObservationIgnored private let videoStore: LocalVideoStore
     @ObservationIgnored private let timing: Timing
     @ObservationIgnored private let preferredS3PartBytes: Int64
+    /// Where finished GPU jobs are logged for the service-level targets; nil keeps them out of it (tests, previews).
+    @ObservationIgnored private let serviceLog: ServiceLevelLog?
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
     /// Bytes sent so far of the S3 parts on their way, by video and part number.
     @ObservationIgnored private var inFlight: [UUID: [Int: Int64]] = [:]
 
     init(network: NetworkManager = .shared, videoStore: LocalVideoStore = .shared, timing: Timing = Timing(),
-         preferredS3PartBytes: Int64 = UploadVideo.preferredS3PartBytes) {
+         preferredS3PartBytes: Int64 = UploadVideo.preferredS3PartBytes, serviceLog: ServiceLevelLog? = nil) {
         self.network = network
         self.videoStore = videoStore
         self.timing = timing
         self.preferredS3PartBytes = preferredS3PartBytes
+        self.serviceLog = serviceLog
     }
 
     var selected: UploadVideo? { videos.first { $0.id == selectedId } ?? videos.first }
@@ -517,7 +520,15 @@ final class UploadsState {
 
     /// Checks on the worker every few seconds until it has finished with the video, one way or the other.
     private func followProcessing(_ id: UUID) async throws {
-        guard let remote = binding(id)?.remote else { return }
+        guard let video = binding(id), let remote = video.remote else { return }
+        let queuedAt = Date()
+        var processingStartedAt: Date?
+        var workerRTF: Double?
+        func log(completed: Bool) {
+            serviceLog?.recordJob(.init(recordingId: remote.recordingId, videoS: video.durationS, queuedAt: queuedAt,
+                                        processingStartedAt: processingStartedAt, finishedAt: Date(), completed: completed,
+                                        workerRTF: workerRTF))
+        }
         while true {
             try Task.checkCancellation()
             do {
@@ -525,12 +536,15 @@ final class UploadsState {
                 if let rec = status.recordings.first(where: { $0.recordingId == remote.recordingId }) {
                     switch rec.processStatus {
                     case "COMPLETED":
+                        log(completed: true)
                         update(id) { v in
                             v.stage = .done
                             v.note = rec.cyclesExtractedSoFar.map { "\($0) cycle\($0 == 1 ? "" : "s") found." }
                         }
                         return
                     case "FAILED", "ABORTED":
+                        // Aborted is someone stopping it, not the worker failing.
+                        if rec.processStatus == "FAILED" { log(completed: false) }
                         update(id) { v in
                             v.stage = .failed
                             v.processingFailed = true
@@ -540,6 +554,8 @@ final class UploadsState {
                         }
                         return
                     case "PROCESSING_CHUNK", "PROCESSING":
+                        processingStartedAt = processingStartedAt ?? Date()
+                        workerRTF = Self.workerRTF(in: rec.processStage) ?? workerRTF
                         update(id) { v in
                             v.stage = .processing(rec.activeChunkFrameProgressPct.map { min(1, max(0, $0 / 100)) })
                             v.note = rec.processStage
@@ -559,6 +575,12 @@ final class UploadsState {
             }
             try await Task.sleep(for: timing.statusPoll)
         }
+    }
+
+    /// The real-time factor in the worker's progress line: `… | RTF 0.24x | ETA 14s` gives 0.24.
+    nonisolated static func workerRTF(in stage: String?) -> Double? {
+        guard let stage, let range = stage.range(of: #"(?<=RTF )[0-9]+(\.[0-9]+)?(?=x)"#, options: .regularExpression) else { return nil }
+        return Double(stage[range])
     }
 
     // MARK: Requests

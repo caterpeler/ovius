@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Root window: the icon rail (Dashboard, Clusters & Sections, Uploads, Settings), then each page's list column and its
-/// main area.
+/// Root window: the icon rail (Dashboard, Clusters & Sections, Uploads, Service levels, Settings), then each page's list
+/// column and its main area.
 public struct ContentView: View {
     @State private var selectedTab: AppSidebarTab?
     @State private var selectedSettingsCategory: SettingsCategory? = .endpoint
@@ -10,6 +10,10 @@ public struct ContentView: View {
     @State private var settingsViewModel: SettingsViewModel
     /// The Uploads page: videos added this session, sent to the backend.
     @State private var uploadsState: UploadsState
+    /// The Service levels page: the SLA's targets, and the model check.
+    @State private var serviceLevelsPage: ServiceLevelsPage = .targets
+    @State private var modelCheck: ModelCheckState
+    private let serviceLog: ServiceLevelLog
 
     public init() {
         self.init(tab: .dashboard, dashboardViewModel: DashboardViewModel(), clustersViewModel: ClustersViewModel(),
@@ -18,8 +22,14 @@ public struct ContentView: View {
 
     /// A window on given view models (the shell preview's in-memory ones).
     init(tab: AppSidebarTab, settingsCategory: SettingsCategory = .endpoint, dashboardViewModel: DashboardViewModel,
-         clustersViewModel: ClustersViewModel, settingsViewModel: SettingsViewModel, uploadsState: UploadsState? = nil) {
-        _uploadsState = State(initialValue: uploadsState ?? UploadsState())
+         clustersViewModel: ClustersViewModel, settingsViewModel: SettingsViewModel, uploadsState: UploadsState? = nil,
+         serviceLog: ServiceLevelLog = .shared, serviceLevelsPage: ServiceLevelsPage = .targets) {
+        _uploadsState = State(initialValue: uploadsState ?? UploadsState(serviceLog: serviceLog))
+        self.serviceLog = serviceLog
+        _serviceLevelsPage = State(initialValue: serviceLevelsPage)
+        let modelCheck = ModelCheckState(log: serviceLog)
+        if serviceLevelsPage == .modelCheck { modelCheck.show(modelCheck.checks.first?.id) }
+        _modelCheck = State(initialValue: modelCheck)
         _selectedTab = State(initialValue: tab)
         _selectedSettingsCategory = State(initialValue: settingsCategory)
         _dashboardViewModel = State(initialValue: dashboardViewModel)
@@ -47,6 +57,8 @@ public struct ContentView: View {
                     ClusterSectionListView(viewModel: clustersViewModel)
                 case .uploads:
                     UploadsColumn(state: uploadsState)
+                case .serviceLevels:
+                    ServiceLevelsColumn(page: $serviceLevelsPage, modelCheck: modelCheck)
                 case .settings:
                     SettingsCategoryListView(selectedCategory: $selectedSettingsCategory)
                 }
@@ -62,6 +74,11 @@ public struct ContentView: View {
                     ClustersView(viewModel: clustersViewModel)
                 case .uploads:
                     UploadDetailView(state: uploadsState, clustersViewModel: clustersViewModel)
+                case .serviceLevels:
+                    switch serviceLevelsPage {
+                    case .targets: ServiceLevelsView(log: serviceLog)
+                    case .modelCheck: ModelCheckView(state: modelCheck)
+                    }
                 case .settings:
                     SettingsView(
                         viewModel: settingsViewModel,

@@ -6,7 +6,8 @@ import Testing
 /// worker is done, keeping the copy in the app's real video folder so its activities can be played afterwards.
 /// This writes a recording to the production tables and wakes the GPU worker, so it only runs when asked:
 ///
-///     OVIUS_LIVE_UPLOAD=/path/to/video.mp4 [OVIUS_LIVE_CAMERA=CAM-E2E-OVIUS] swift test --filter LiveUploadTrial
+///     OVIUS_LIVE_UPLOAD=/path/to/video.mp4 [OVIUS_LIVE_CAMERA=CAM-E2E-OVIUS] [OVIUS_LIVE_LOCATION=…] [OVIUS_LIVE_TAGS=a, b]
+///     swift test --filter LiveUploadTrial
 @MainActor @Suite(.enabled(if: ProcessInfo.processInfo.environment["OVIUS_LIVE_UPLOAD"] != nil))
 struct LiveUploadTrial {
     @Test(.timeLimit(.minutes(30))) func uploadAndProcess() async throws {
@@ -18,8 +19,8 @@ struct LiveUploadTrial {
         let id = try #require(state.videos.first?.id, "\(state.importError ?? "not added")")
         state.update(id) { v in
             v.cameraId = env["OVIUS_LIVE_CAMERA"] ?? "CAM-E2E-OVIUS"
-            v.locationTag = "Ovius app trial"
-            v.tagsText = "e2e-audit, ovius-app"
+            v.locationTag = env["OVIUS_LIVE_LOCATION"] ?? "Ovius app trial"
+            v.tagsText = env["OVIUS_LIVE_TAGS"] ?? "e2e-audit, ovius-app"
         }
         let added = try #require(state.binding(id))
         print("[trial] \(added.fileName): \(added.sizeBytes) bytes, \(added.durationS) s, \(added.resolution ?? "?"), \(added.fps ?? 0) fps, \(added.s3PartCount) S3 part(s)")

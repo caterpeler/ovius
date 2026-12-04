@@ -3,7 +3,7 @@ import SwiftUI
 
 // MARK: - Rail
 
-/// The app's mark and its pages: Dashboard, Clusters & Sections, Uploads, Settings.
+/// The app's mark and its pages: Dashboard, Clusters & Sections, Uploads, Service levels, Settings.
 struct FleetRail: View {
     @Binding var selection: AppSidebarTab
 
@@ -18,6 +18,7 @@ struct FleetRail: View {
             item(.dashboard)
             item(.clusters)
             item(.uploads)
+            item(.serviceLevels)
             Spacer()
             item(.settings)
         }

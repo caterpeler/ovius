@@ -29,6 +29,14 @@ public final class LocalVideoStore: Sendable {
             .map { directory.appendingPathComponent($0) }
     }
 
+    /// The recordings whose videos this Mac has.
+    public func recordingIds() -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.filter { !$0.hasSuffix(".partial") && !$0.hasPrefix(".") }
+            .map { ($0 as NSString).deletingPathExtension }
+            .sorted()
+    }
+
     /// Keeps a copy of `source` as the recording's video, replacing any it had. Off the main actor: copying from
     /// another disk can take minutes.
     @discardableResult

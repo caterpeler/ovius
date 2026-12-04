@@ -1,10 +1,18 @@
 import Foundation
 import SwiftUI
 
-/// `Ovius --shell-preview [--tab clusters|uploads|settings] [--section] [--storage] [--cycle] [--upload N] [--multi] [--targets]`: the whole window on an in-memory library
+/// `Ovius --shell-preview [--tab clusters|uploads|serviceLevels|settings] [--section] [--storage] [--cycle] [--real-cycle] [--upload N] [--multi] [--targets] [--model-check] [--real-cycle [--recording ID]] [--size 1436x950]`: the whole window on an in-memory library
 /// with generated telemetry, for reviewing the layout without touching the real library, cache or cloud.
 enum ShellPreview {
     static let isOn = CommandLine.arguments.contains("--shell-preview")
+
+    /// `--size WxH`: the window's content size, in points, e.g. to fit a screenshot to a slide.
+    static var windowSize: CGSize? {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--size"), i + 1 < args.count else { return nil }
+        let parts = args[i + 1].split(separator: "x").compactMap { Double($0) }
+        return parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : nil
+    }
 
     static var tab: AppSidebarTab {
         let args = CommandLine.arguments
@@ -28,6 +36,16 @@ enum ShellPreview {
         let (recordings, cycles, segments) = generate()
         let picked = CommandLine.arguments.contains("--multi") ? Set(recordings.prefix(3).map(\.recordingId)) : [recordings[0].recordingId]
         Task { @MainActor in
+            // No control starts with keyboard focus, so screenshots show no focus ring.
+            for delay in [1.0, 4.0, 7.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    for window in NSApplication.shared.windows { window.makeFirstResponder(nil) }
+                }
+            }
+            if CommandLine.arguments.contains("--real-cycle") {
+                await openRealCycle(on: dashboard)
+                return
+            }
             await dashboard.seedCacheAndProjectForTesting(recordings: recordings, cyclesByRec: cycles, segmentsByRec: segments,
                                                           selectedRecordingIds: picked)
             if CommandLine.arguments.contains("--cycle"), let rec = dashboard.fleet.recordings.first {
@@ -50,8 +68,50 @@ enum ShellPreview {
             dashboardViewModel: dashboard,
             clustersViewModel: clusters,
             settingsViewModel: SettingsViewModel(diskCache: cache),
-            uploadsState: uploads
+            uploadsState: uploads,
+            // A log of its own, so the preview neither shows nor changes this Mac's measurements.
+            serviceLog: ServiceLevelLog(file: FileManager.default.temporaryDirectory.appendingPathComponent("ovius-shell-preview-service-levels.json")),
+            serviceLevelsPage: CommandLine.arguments.contains("--model-check") ? .modelCheck : .targets
         )
+    }
+
+    /// `--real-cycle`: of the recordings whose video is on this Mac, the one with the most cycles (preferring one with a location), read from the backend,
+    /// with its longest cycle open, so the cycle shows its video and boxes. `--recording ID` picks that recording instead.
+    /// Its requests aren't counted in this Mac's service levels.
+    @MainActor
+    private static func openRealCycle(on dashboard: DashboardViewModel) async {
+        let network = NetworkManager()
+        let args = CommandLine.arguments
+        let pinned = args.firstIndex(of: "--recording").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
+        let ids = pinned.map { [$0] } ?? LocalVideoStore.shared.recordingIds()
+        guard !ids.isEmpty,
+              let recordings = try? await network.fetchAllRecordings(filters: TelemetryQueryFilters(recordingIds: ids))
+        else { return }
+        var best: (rec: RecordingDTO, cycles: [HaulCycleDTO], segments: [StateSegmentDTO])?
+        for rec in recordings where ids.contains(rec.recordingId) {
+            guard let t = try? await network.fetchRecordingCyclesAndSegments(recordingId: rec.recordingId, durationS: rec.durationS)
+            else { continue }
+            // On a tie, one with a location, so it shows in its section's list.
+            let placed = !rec.locationTag.isEmpty
+            if best == nil || t.cycles.count > best!.cycles.count
+                || (t.cycles.count == best!.cycles.count && placed && best!.rec.locationTag.isEmpty) {
+                best = (rec, t.cycles, t.segments)
+            }
+        }
+        guard let best else { return }
+        await dashboard.seedCacheAndProjectForTesting(recordings: [best.rec], cyclesByRec: [best.rec.recordingId: best.cycles],
+                                                      segmentsByRec: [best.rec.recordingId: best.segments],
+                                                      selectedRecordingIds: [best.rec.recordingId])
+        // The selection's figures are worked out in the background, and the catalog loading after it can close the
+        // cycle again; open it whenever it isn't, for a while.
+        for _ in 0..<60 {
+            let cycles = dashboard.fleet.recordings.first?.cycles ?? []
+            if dashboard.fleet.inspected == nil,
+               let longest = cycles.filter(\.isComplete).max(by: { $0.totalS < $1.totalS }) ?? cycles.max(by: { $0.totalS < $1.totalS }) {
+                dashboard.fleet.inspected = longest
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
     }
 
     // MARK: Generated telemetry

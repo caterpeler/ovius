@@ -36,7 +36,8 @@ public enum NetworkError: LocalizedError, Sendable, Equatable {
 /// Singleton network entry point interfacing with the Ovius CloudFront -> API Gateway -> Lambda backend.
 /// Snapshot config is read cleanly on the actor while HTTP execution & JSON decoding run in parallel off-actor.
 public actor NetworkManager {
-    public static let shared = NetworkManager()
+    /// The app's own: its API requests are timed for the service-level targets (`APICallMeter`).
+    public static let shared = NetworkManager(session: makeOptimizedSession(meter: APICallMeter(log: .shared)))
 
     public struct Configuration: Sendable, Equatable {
         public static let defaultCloudFrontURL = URL(string: "https://d1zj4agypqh81v.cloudfront.net/api/v1")!
@@ -97,12 +98,12 @@ public actor NetworkManager {
         self.configuration = configuration
     }
 
-    private static func makeOptimizedSession() -> URLSession {
+    private static func makeOptimizedSession(meter: APICallMeter? = nil) -> URLSession {
         let config = URLSessionConfiguration.default
         config.httpMaximumConnectionsPerHost = 12
         config.waitsForConnectivity = true
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config)
+        return URLSession(configuration: config, delegate: meter, delegateQueue: nil)
     }
 
     /// Updates endpoint base URLs or optional `x-api-key` authentication at runtime.

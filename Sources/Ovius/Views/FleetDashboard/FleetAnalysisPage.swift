@@ -547,7 +547,7 @@ struct FleetTimelineCard: View {
                     } label: { Label("All recordings", systemImage: "chevron.left") }
                     .buttonStyle(OvButtonStyle(.quiet, size: .small))
                 }
-                OvLegend([(Ov.sageStrong, "Cycles / h"), (FleetPalette.queue, "Mean queue"),
+                OvLegend([(Ov.sageStrong, "Cycles / h"), (FleetPalette.meanQueue, "Mean queue"),
                           state.targets.maxQueueS != nil ? (Ov.negativeInk.opacity(0.75), "Over queue target")
                                                          : (FleetPalette.queue.opacity(0.85), "Long queue")])
                     .help(state.targets.maxQueueS != nil ? "An hour whose mean queue is over the cluster's queue target"
@@ -620,7 +620,7 @@ struct FleetTimelineCard: View {
                             Text(bin.rangeLabel).fontWeight(.semibold)
                             Text("\(bin.normalizedRate.formatted(.number.precision(.fractionLength(1)))) cycles/h · \(bin.cycleCount) cycles")
                             HStack(spacing: 5) {
-                                Circle().fill(FleetPalette.queue).frame(width: 7, height: 7)
+                                Circle().fill(Ov.onInverse).frame(width: 7, height: 7)
                                 Text("Mean queue \(FleetAnalysis.dur(bin.meanQueueS))")
                                 if isFlagged(bin) {
                                     Text(state.targets.maxQueueS != nil ? "· over target" : "· long").foregroundStyle(Ov.onInverse2)
@@ -667,7 +667,7 @@ struct FleetTimelineCard: View {
                     .frame(height: height)
                     .padding(.horizontal, 4)
                 Circle()
-                    .fill(FleetPalette.queue)
+                    .fill(FleetPalette.meanQueue)
                     .overlay(Circle().strokeBorder(Ov.card, lineWidth: 2))
                     .frame(width: 11, height: 11)
                     .offset(y: -dot + 5.5)

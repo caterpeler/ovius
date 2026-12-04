@@ -43,7 +43,7 @@ struct FleetTimelineRowsCard: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
-                OvLegend([(Ov.sageStrong, "Cycles / h"), (FleetPalette.queue, "Mean queue"),
+                OvLegend([(Ov.sageStrong, "Cycles / h"), (FleetPalette.meanQueue, "Mean queue"),
                           state.targets.maxQueueS != nil ? (Ov.negativeInk.opacity(0.75), "Over queue target")
                                                          : (FleetPalette.queue.opacity(0.85), "Long queue")])
             }
@@ -89,7 +89,7 @@ struct FleetTimelineRowsCard: View {
                                 .frame(width: max(2, width - 3), height: max(2, bin.normalizedRate / maxRate * (rowHeight - 8)))
                                 .offset(x: x + 1.5)
                             Circle()
-                                .fill(FleetPalette.queue)
+                                .fill(FleetPalette.meanQueue)
                                 .frame(width: 6, height: 6)
                                 .offset(x: x + width / 2 - 3, y: -min(0.95, bin.meanQueueS / maxQueue) * (rowHeight - 6))
                         }

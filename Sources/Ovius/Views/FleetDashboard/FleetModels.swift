@@ -78,7 +78,8 @@ public struct FleetRecording: Identifiable, Hashable, Sendable {
     public var durationMin: Double { durationS / 60 }
     /// Where it is, in words: the location, led by its section unless the location already names it.
     public var place: String {
-        location.localizedCaseInsensitiveContains(section) ? location : "\(section) · \(location)"
+        if section.isEmpty || location.isEmpty { return section.isEmpty ? location : section }
+        return location.localizedCaseInsensitiveContains(section) ? location : "\(section) · \(location)"
     }
     public var cyclesPerHour: Double { durationS > 0 ? Double(completeCycles) / (durationS / 3600) : 0 }
     public var excavators: [FleetMachine] { machines.filter(\.isExcavator) }
@@ -519,6 +520,8 @@ public enum FleetAnalysis {
 /// The cycle phases' colours, the same in every bar, legend and card.
 public enum FleetPalette {
     public static let queue = Color.dynamic(light: Color(hex: 0xE2A43A), dark: Color(hex: 0xD7A245))
+    /// The mean-queue dots on the timelines: ink, so they never read as the amber "long queue" bars.
+    public static let meanQueue = Ov.ink
     public static let load = Color.dynamic(light: Color(hex: 0x5C9A86), dark: Color(hex: 0x6FB59D))
     public static let spot = Color.dynamic(light: Color(hex: 0xB4B4AF), dark: Color(hex: 0x6E6E6A))
     public static let depart = Color.dynamic(light: Color(hex: 0xD9D9D4), dark: Color(hex: 0x4A4A47))

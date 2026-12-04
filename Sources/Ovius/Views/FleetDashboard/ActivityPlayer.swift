@@ -4,8 +4,12 @@ import SwiftUI
 
 /// An activity (one haul cycle) played from this Mac's copy of its video, with the machines' boxes drawn over it.
 /// Only the recording's box tracks come from AWS (once per recording); the video is never downloaded.
+///
+/// Given the truck's and excavator's state segments, each of their boxes also says what it's doing, and a strip under
+/// the video shows their states through the cycle.
 struct ActivityPlayer: View {
     let cycle: FleetCycle
+    var states: [StateSegmentDTO] = []
     var boxTracks: BoxTrackStore = .shared
     var store: LocalVideoStore = .shared
 
@@ -40,10 +44,13 @@ struct ActivityPlayer: View {
                 missing
             case .ready(let player, let size):
                 VideoPlayer(player: player) {
-                    BoxOverlay(now: playhead, videoSize: size, boxes: loadedBoxes, cycle: cycle)
+                    BoxOverlay(now: playhead, videoSize: size, boxes: loadedBoxes, cycle: cycle, states: states)
                 }
                 .aspectRatio(size, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Ov.Radius.inner, style: .continuous))
+                if !states.isEmpty {
+                    StateStrip(now: playhead, window: cycleWindow, cycle: cycle, states: states)
+                }
                 status
             }
         }
@@ -96,9 +103,13 @@ struct ActivityPlayer: View {
         }
     }
 
-    /// The cycle's span, arrival to departure (or the last moment known), with 5 seconds either side.
     private var cycleWindow: ClosedRange<Double> {
-        max(0, cycle.offsetS - 5)...(cycle.offsetS + cycle.totalS + 5)
+        Self.window(offsetS: cycle.offsetS, totalS: cycle.totalS)
+    }
+
+    /// A cycle's span, arrival to departure (or the last moment known), with 5 seconds either side.
+    nonisolated static func window(offsetS: Double, totalS: Double) -> ClosedRange<Double> {
+        max(0, offsetS - 5)...(offsetS + totalS + 5)
     }
 
     /// Starts at the activity's first moment, paused, and stops playing at its last.
@@ -205,6 +216,7 @@ private struct BoxOverlay: View {
     let videoSize: CGSize
     let boxes: ActivityBoxes?
     let cycle: FleetCycle
+    var states: [StateSegmentDTO] = []
 
     var body: some View {
         Canvas { context, size in
@@ -217,7 +229,8 @@ private struct BoxOverlay: View {
                 let style = StrokeStyle(lineWidth: color == Self.otherColor ? 1 : 2, dash: box.hidden ? [4, 3] : [])
                 context.stroke(Path(rect), with: .color(color), style: style)
                 if let label = box.machineLabel, color != Self.otherColor {
-                    let text = context.resolve(Text(label).font(.system(size: 10, weight: .bold)).foregroundStyle(.black))
+                    let state = states.state(of: label, at: now).map { " · \($0.title)" } ?? ""
+                    let text = context.resolve(Text(label + state).font(.system(size: 10, weight: .bold)).foregroundStyle(.black))
                     let textSize = text.measure(in: size)
                     let tag = CGRect(x: rect.minX, y: max(0, rect.minY - textSize.height - 2),
                                      width: textSize.width + 6, height: textSize.height + 2)
@@ -234,6 +247,63 @@ private struct BoxOverlay: View {
         case cycle.truck: Self.truckColor
         case cycle.excavator: Self.excavatorColor
         default: Self.otherColor
+        }
+    }
+}
+
+/// The truck's and excavator's states through the cycle, a row each, with the playhead and what each is doing now.
+private struct StateStrip: View {
+    let now: Double
+    let window: ClosedRange<Double>
+    let cycle: FleetCycle
+    let states: [StateSegmentDTO]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            row(cycle.truck, color: BoxOverlay.truckColor)
+            row(cycle.excavator, color: BoxOverlay.excavatorColor)
+        }
+        .font(.system(size: 11.5).monospacedDigit())
+    }
+
+    private func row(_ machine: String, color: Color) -> some View {
+        let mine = states.filter { $0.machineId == machine }
+        return HStack(spacing: Ov.Space.s) {
+            Text(machine)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(color, in: RoundedRectangle(cornerRadius: 3))
+                .frame(width: 44, alignment: .leading)
+            Canvas { context, size in
+                let span = window.upperBound - window.lowerBound
+                guard span > 0 else { return }
+                func x(_ t: Double) -> CGFloat { CGFloat((min(max(t, window.lowerBound), window.upperBound) - window.lowerBound) / span) * size.width }
+                context.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3), with: .color(Ov.sunken))
+                for seg in mine where seg.endS > window.lowerBound && seg.startS < window.upperBound {
+                    guard let state = seg.typedState, state != .outOfFrame else { continue }
+                    let rect = CGRect(x: x(seg.startS), y: 0, width: max(1, x(seg.endS) - x(seg.startS)), height: size.height)
+                    context.fill(Path(rect), with: .color(Self.color(state)))
+                }
+                context.fill(Path(CGRect(x: x(now) - 1, y: -2, width: 2, height: size.height + 4)), with: .color(Ov.ink))
+            }
+            .frame(height: 12)
+            Text(mine.state(of: machine, at: now)?.title ?? "Not seen")
+                .foregroundStyle(Ov.ink2)
+                .frame(width: 92, alignment: .leading)
+        }
+    }
+
+    static func color(_ state: MachineState) -> Color {
+        switch state {
+        case .queuingIdle: FleetPalette.queue
+        case .spotting: FleetPalette.spot
+        case .beingLoaded, .loadingScoop: FleetPalette.load
+        case .departing: FleetPalette.depart
+        case .facePrep: Ov.sageStrong
+        case .idle: Ov.negativeInk.opacity(0.45)
+        case .outOfFrame: .clear
         }
     }
 }
